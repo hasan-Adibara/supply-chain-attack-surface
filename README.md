@@ -1,2 +1,21 @@
-# supply-chain-attack-surface
-mapping the software supply chain attack surface from a pentest perspective, from registries to ci runners
+# Supply Chain Attack Surface
+
+A team lead's map of the software supply chain attack surface as it presents in real engagements: source control, build systems, dependencies, and distribution channels, ordered by where I actually find exploitable exposure. The framing question for the whole area is one most organizations cannot answer on day one: who can push code to production, and through what path?
+
+## Source: the repository layer Start
+
+with the org's public surface, because attackers do: org membership and public members, public repos including archived ones (old repos hold old secrets and old workflow files), workflow definitions in every public repo (pull_request_target misuse and expression-into-shell injection are still common), and OAuth app grants and personal access tokens. PAT sprawl is the underrated one: a classic token with repo scope held by a departed engineer is a persistent write path into every branch protection you have, and org settings rarely surface it loudly. Workflow injection deserves its own hour: any workflow triggered by pull_request_target that checks out and runs attacker-influenced code with repository secrets available is a fork takeover of your own CI, and I have used it twice in engagements where the client's external posture was otherwise clean.
+
+## Build: where credentials concentrate Build
+
+systems hold the keys to everything downstream, which makes them the highest-value target per unit of effort. Map the pipeline privilege: what the CI runner identity can reach (artifact registries, cloud credentials, deployment targets), which jobs run on self-hosted runners (and whether untrusted pull requests can reach them - they must not), and where secrets enter logs. Self-hosted runner poisoning is the pattern to check: a runner that processes untrusted code shares its credential scope with that code by definition. Artifact tampering follows the same logic one step later: unsigned artifacts, or signatures nobody verifies at deploy time, mean the pipeline's integrity is a social agreement rather than a control.
+
+## Dependencies and distribution
+
+Registry namespace squatting and typosquats are the dependency-side classics; install-script execution (postinstall hooks in npm, setup.py in sdists) is what turns either into code execution inside your build. Review which packages run install scripts at all, and whether the resolution path is pinned to your internal feed - dependency confusion defenses are a separate rabbit hole worth its own review. On the distribution side: who can push container images to the registries you deploy from, are images signed and is the signature verified by the deployer, and do update mechanisms verify what they fetch. Provenance frameworks like SLSA give useful vocabulary, but I anchor recommendations on the specific verifiable steps rather than the level ladder.
+
+## Prioritization for a time-boxed engagement
+
+You cannot test all of this; order it by blast radius per hour spent. First, external recon of the org and registry surface (hours, fully read-only). Second, workflow files and runner trust boundaries. Third, pipeline credential scope, via whatever access the engagement grants. Fourth, dependency resolution posture. Report the map itself as a finding when the client cannot produce it - "no one here can tell me who signs the artifacts we deploy" is a legitimate, high-severity observation, and it is more honest than pretending the chain is mapped when it is not.
+
+Scope and authorization. Supply chain assessment is read-only by default across public surface and client-granted build access. Active testing that touches public registries or publishes anything requires explicit written authorization and careful ecosystem-risk review## Third-party integrations as supply chain The dependency lens usually stops at package registries, but the same trust question applies to vendors: the deployment tool with an agent on every server, the code- scanning SaaS with a GitHub App holding broad tokens, the outsourced agency pushing directly to your repos. For each, the review questions are identical to dependency review - what credentials does it hold, what code does it execute in your environment, and can its update path be verified. Vendor compromise has produced some of the largest supply chain incidents on record, and in engagements it is the layer clients have thought about least.  .
