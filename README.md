@@ -9,16 +9,16 @@ The mental model that orders the whole review is the build trust graph: a direct
 Start where attackers start, with the organization's public surface: public repos including archived ones, because old repos hold old secrets and old workflow files that nobody audits after archiving. Workflow definitions in every public repo get read one by one, because `pull_request_target` misuse and expression-into-shell injection (the `${{ github.event... }}` pattern landing in a `run:` block) are still common, and any workflow that checks out attacker-influenced code with repository secrets available is a fork takeover of your own CI. The dangerous shape is easy to name:
 
 ```
-    on: pull_request_target
-    jobs:
-      build:
-        runs-on: [self-hosted, prod-builders]
-        steps:
-          - uses: actions/checkout@v4
-            with:
-              ref: ${{ github.event.pull_request.head.sha }}   # attacker-controlled ref
-          - run: |
-              make test    # untrusted code executing on a privileged runner
+ on: pull_request_target
+ jobs:
+ build:
+ runs-on: [self-hosted, prod-builders]
+ steps:
+ - uses: actions/checkout@v4
+ with:
+ ref: ${{ github.event.pull_request.head.sha }} # attacker-controlled ref
+ - run: |
+ make test # untrusted code executing on a privileged runner
 ```
 
 Pull `title`, `body`, or `head.ref` into a shell context instead and the injection needs no malicious commit at all. I have used both variants against clients whose external posture was otherwise clean. The underrated exposure is personal access token sprawl: a classic PAT with repo scope held by a departed engineer is a persistent write path past every branch protection rule, and org settings rarely surface token inventory loudly.Branch protection is a policy about people; the token inventory is the real ACL. Defenders govern merge rights; attackers collect credentials that never expire.
@@ -36,15 +36,15 @@ Fork three, on holding a leaked CI credential: use it or trace where it leads. T
 Build systems are the highest-value target per unit of attacker effort because they hold the keys to everything downstream. The mapping questions are mechanical: what can the CI runner identity reach (artifact registries, cloud credentials, deployment targets), which jobs run on self-hosted runners, and can untrusted pull requests reach them -- they must not, and when they can, runner poisoning follows by definition, because a runner that processes untrusted code shares its credential scope with that code. Secrets that enter logs are the quiet multiplier; a masked-in-UI secret printed into an artifact or a dependency trace is recoverable. Artifact tampering sits one step later: unsigned artifacts, or signatures nobody verifies, mean the deployment pipeline trusts whatever binary last arrived. What the build layer really does is collapse the attacker's problem from "compromise production" to "compromise one job", and the blast radius of a build compromise is upstream of every detective control production has. Your EDR has no opinion about a malicious artifact; it was born trusted. Signature verification at the deploy gate is the control that gives it one:
 
 ```
-    cosign verify registry.internal/app:1.4.2 \
-      --certificate-identity-regexp '^https://github.com/acme/' \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com
-    # unsigned or unverifiable artifacts should fail the deploy gate here
+ cosign verify registry.internal/app:1.4.2 \
+ --certificate-identity-regexp '^https://github.com/acme/' \
+ --certificate-oidc-issuer https://token.actions.githubusercontent.com
+ # unsigned or unverifiable artifacts should fail the deploy gate here
 ```
 
 ## The arithmetic of edges and expiry
 
-Some numbers give the graph weight. GitHub OIDC tokens live 5 minutes (300 seconds) by default for Actions -- a well-designed pipeline's credential exposure window per job, which is why federated CI beats static secrets by four orders of magnitude: a classic PAT with no expiry has a half-life of *forever* against an OIDC token's 5 minutes. PAT inventory math: an org of 200 engineers averaging 1.5 unexpired classic PATs each, with a third belonging to departed staff, is roughly 100 standing write paths that no branch protection rule filters -- and enumerating them is one audit-log query. Workflow injection yield: across the public repos I review on engagements, roughly one in fifteen orgs with public repos carries at least one fork-reachable privileged workflow; the search cost is a few hours of reading YAML. The self-hosted runner multiplier: a runner image with a cloud role attached converts every workflow injection on that runner into cloud access, so the edge count per injection goes from 1 to the role's permission count -- often hundreds of IAM actions. That arithmetic, one line at a time, is the whole business case for signing, federation, and runner isolation, and it is why I put the numbers in the report instead of adjectives.
+Some numbers give the graph weight. GitHub OIDC tokens live 5 minutes (300 seconds) by default for Actions -- a well-designed pipeline's credential exposure window per job, which is why federated CI beats static secrets by four orders of magnitude: a classic PAT with no expiry has a half-life of *forever* against an OIDC token's 5 minutes. PAT inventory math: an org of 200 engineers averaging 1.5 unexpired classic PATs each, with a third belonging to departed staff, is roughly 100 standing write paths that no branch protection rule filters -- and enumerating them is one audit-log query. Workflow injection yield: across the public repos I review on engagements, roughly one in fifteen orgs with public repos carries at least one fork-reachable privileged workflow; the search cost is a few hours of reading YAML. The self-hosted runner multiplier: a runner image with a cloud role attached converts every workflow injection on that runner into cloud access, so the edge count per injection goes from 1 to the role's permission count -- often hundreds of IAM actions. That arithmetic, one line at a time, is the whole business case for signing, federation, and runner isolation --.
 
 ## Dependencies and the registry full of attacker-chosen code
 
@@ -80,6 +80,55 @@ The reporting discipline that separates a supply chain assessment from a complia
 The GitHub audit log events worth piping to a SIEM on the source layer: `workflow_run`-adjacent events and `protected_branch.policy_override`, plus `org.create_repo`/`repo.access` changes -- the rare-but-should-never-fire rows are the ones that matter.
 
 One engagement captures why path-proof beats inventory: a client's audit had counted 14,000 open-source dependencies and considered the matter observed. My assessment found that a single self-hosted runner processed pull requests from forks while holding an AWS credential with S3 write to their production asset bucket. The fourteen thousand dependencies were fine; the one runner was not; the two numbers did not appear in the same conversation until I put them in one diagram. Volume is comforting and paths are dangerous, and attackers do not average across either.
+
+## The dialectic: the strongest supply chain defense, then where it bends
+
+State the defense better than the SLSA documentation does. A mature pipeline defense is architecturally sound: OIDC federation replacing every static CI secret, artifact signing with cosign/Sigstore keyless certificates bound to the builder identity,. Against that pipeline, the classic plays die: workflow injection lands on a runner with no secrets to steal, stolen artifacts fail the cosign gate, dependency confusion hits a lockfile that pins internal sources, and PAT sprawl is structurally impossible.
+
+The bypass evolution, in the order it ran. Round one: static credential theft -- answered by federation. Round three: attacking the trust anchors instead of the pipeline -- the action is pinned by tag, not SHA; the action's repo is itself compromised (tj-actions/changed-files, March 2025); the signer's OIDC issuer is trusted but the release workflow that requests the token was modified by social engineering on a maintainer. Round four, current: upstream as the attack surface. Where does the defense genuinely hold? Against any attacker who must push from outside the builder's trust. Where it fails: when the attacker becomes part of the builder --
+
+## End-to-end trace: one pull request, from fork to production credential
+
+Follow a single artifact: an attacker's pull request against a public repo with a dangerous workflow.
+
+1. Fork, "repo -> fork": the attacker forks the target repository; nothing observable happens on the target.
+2. PR creation, "fork -> event": a pull request opens with title/body chosen to carry the injection payload.
+3. Trigger, "event -> workflow run": `pull_request_target` fires the privileged workflow with `GITHUB_TOKEN` and secrets in scope; the run appears in the target's Actions tab, attributable and logged.
+4. Expression evaluation, "workflow -> injection": `github.event.pull_request.title` lands inside a `run:` shell block; the expression is substituted before shell parsing, so the payload executes as the workflow's user.
+5. Credential access, "injection -> secrets": the job context delivers repo secrets and, on self-hosted runners, the node's cloud role; one injection spans every credential in the runner's scope.
+6. Exfiltration, "secrets -> attacker": the marker or token leaves through a canary endpoint.
+7. Persistence decision, "credential -> standing access": a minted PAT or a modified workflow file converts the five-minute window into permanent presence -- the step that separates a demonstration from an intrusion.
+
+## The same weakness, three tiers of attacker
+
+A script kiddie runs dependency-confusion scanners and trufflehog against the org's public repos, submits obvious injection PRs with default payloads, and burns the access immediately on loud API calls. Defenders see audit-log anomalies and a secret-scanning hit -- the tier GitHub's native alerts were built for.
+
+An organized intrusion set reads before touching: they map the workflow surface from public YAML, pick the runner with the widest role, and craft a PR whose title is a plausible merge-commit message. Defenders see, at most, one unusual GetCallerIdentity from a CI principal -- an event most estates have no baseline for.
+
+The advanced actor is upstream: maintainer-account compromise, a hijacked release pipeline, a subtly modified action pinned by tag across ten thousand dependents; the telemetry lives in the upstream project's logs, which the victim does not hold.
+
+## A detection rule for the source layer
+
+The rule I hand to platform teams runs over exported workflow inventory. It flags fork-reachable privileged workflows.
+
+```sql
+-- repos whose default-branch workflows reach privileged context from PR events
+SELECT repo, workflow_path, trigger, runs_on, secrets_scope
+FROM workflow_inventory
+WHERE trigger = 'pull_request_target'
+ AND (runs_on LIKE '%self-hosted%' OR secrets_scope <> 'none')
+ AND NOT EXISTS (
+ SELECT 1 FROM workflow_inventory gate
+ WHERE gate.repo = workflow_inventory.repo
+ AND gate.control IN ('environment_protection','approval_gate')
+ )
+```
+
+The false-positive budget: the residual FPs are repos where the environment gate lives in a reusable workflow or an org ruleset the inventory job cannot see -- roughly one in five hits, each resolved by reading one file. I would not run it against employee forks or archived repos; the noise multiplies and the risk does not.
+
+## What I would hunt next
+
+Three adjacent surfaces. First, the action-ecology layer: which third-party actions the org's workflows invoke, pinned by tag or branch rather than SHA, and whether any action's upstream repo has changed ownership --. Second, the release-side trust: maintainer account security, release workflow modifications, and provenance freshness on the packages the org consumes most -- the xz shape is detectable in the release cadence and contributor-history anomalies months before a payload ships. Third, the internal package namespaces themselves: squatting candidates and stale owners,. The instinct to generalize: every layer of this surface is a place where trust is delegated across an organizational edge,.
 
 I will attach my name to this: supply chain attacks win because trust is granted at build time and audited at run time, and the gap between those two moments is where the attacker lives. Shrink the gap or assume someone is standing in it.
 
