@@ -1,0 +1,29 @@
+# Lab: supply-chain surface audit (dependency confusion + CI credential
+# patterns). Offline mode reads local fixtures only; --live mode issues
+# unauthenticated metadata GETs against pypi.org for names you supply.
+# No package is ever published, downloaded, or installed in this lab.
+#
+# One-shot setup (under 2 minutes):
+#   docker run --rm -v ${PWD}/..:/work -w /work python:3.11-slim \
+#     python v5-poc/supply-chain-attack-surface-poc.py
+#
+# Expected: [name] lines flagging internal-asset-mapper and
+# internal-metrics-client as unregistered squat risks, [ci] findings on
+# deploy.yml (pull_request_target + untrusted ref, token in env, tag-pinned
+# action), [pins] count, and a [verdict] summary.
+#
+# To audit a real repo of yours (read-only):
+#   git clone <your-repo> /tmp/audit && cd /tmp/audit
+#   python /work/v5-poc/supply-chain-attack-surface-poc.py \
+#     --reqs requirements.txt --workflows .github/workflows --live
+#
+# Remediation one-liners the audit points to (run in your own org):
+#   pip download internal-asset-mapper==0.0.1   # placeholder, then upload:
+#   twine upload dist/*                          # reserve the PyPI name
+services:
+  supply-chain-audit:
+    image: python:3.11-slim
+    working_dir: /work
+    volumes:
+      - ..:/work
+    command: python v5-poc/supply-chain-attack-surface-poc.py
