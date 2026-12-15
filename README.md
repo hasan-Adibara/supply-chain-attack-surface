@@ -154,3 +154,14 @@ Expected output: `[name] internal-asset-mapper NOT on PyPI -> SQUAT RISK`, `[ci]
 ---
 
 **Hasan Adibara** -- Pentest Team Lead (MTN Irancell), Red Team Operations, Web & Network Penetration Testing. PTES / OWASP / MITRE ATT&CK.
+
+## The senior layer
+
+### Where it breaks at scale
+Dependency inventory is the known work; the senior surface is *trust-flow mapping* — not "what do we depend on" but "who can push code into what we run, through how many paths, and which of those paths has no review gate." At scale the answer includes the package registries, the CI systems, the container bases, the GitHub Apps with write access, and the departed employee whose token still scopes. The map is an access graph, and it changes weekly.
+
+### The advanced variant
+Three disciplines past inventory: *path-of-least-resistance selection* (model the attacker's actual choice — the typo-squat against an internal package name is one path, but the compromised maintainer, the hijacked CI action, and the abandoned dependency with residual write access are usually cheaper), *build-provenance verification* (SLSA-style attestation where it exists, and the honest gap analysis where it does not), and *the survivor test* (simulate a single-maintainer compromise on a real internal dependency in a lab — what catches it: review, provenance, runtime policy, or nothing). The advanced report names the path with no gate.
+
+### The hand-off
+The namespace-squat specifics are `dependency-confusion-defense`; the pipeline trust edges are `ci-cd-security-checklist`; the secrets side is `secrets-detection-pipeline`; the SBOM operationalization is `sbom-practical-usage`.
