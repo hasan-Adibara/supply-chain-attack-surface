@@ -23,7 +23,7 @@ Start where attackers start, with the organization's public surface: public repo
 
 Pull `title`, `body`, or `head.ref` into a shell context instead and the injection needs no malicious commit at all. I have used both variants against clients whose external posture was otherwise clean. The underrated exposure is personal access token sprawl: a classic PAT with repo scope held by a departed engineer is a persistent write path past every branch protection rule, and org settings rarely surface token inventory loudly.Branch protection is a policy about people; the token inventory is the real ACL. Defenders govern merge rights; attackers collect credentials that never expire.
 
-## The operator's decision path
+## The judgment calls
 
 Fork one: map all four layers or prove one chain. The tempting option is full enumeration -- every workflow, every runner, every registry, every deploy target -- because completeness feels like rigor. Wrong turn for an engagement with a fixed clock: four shallow layers produce a checklist, and checklists do not move remediation budgets. The higher-value sequence: map each layer just enough to find the most promising edge, then prove one complete chain end to end. One proven fork-to-production-credential chain reorders a client's priorities more than forty layer observations.
 
@@ -81,13 +81,13 @@ The GitHub audit log events worth piping to a SIEM on the source layer: `workflo
 
 One engagement captures why path-proof beats inventory: a client's audit had counted 14,000 open-source dependencies and considered the matter observed. My assessment found that a single self-hosted runner processed pull requests from forks while holding an AWS credential with S3 write to their production asset bucket. The fourteen thousand dependencies were fine; the one runner was not; the two numbers did not appear in the same conversation until I put them in one diagram. Volume is comforting and paths are dangerous, and attackers do not average across either.
 
-## The dialectic: the strongest supply chain defense, then where it bends
+## The counterargument: the strongest supply chain defense, then where it bends
 
 State the defense better than the SLSA documentation does. A mature pipeline defense is architecturally sound: OIDC federation replacing every static CI secret, artifact signing with cosign/Sigstore keyless certificates bound to the builder identity,. Against that pipeline, the classic plays die: workflow injection lands on a runner with no secrets to steal, stolen artifacts fail the cosign gate, dependency confusion hits a lockfile that pins internal sources, and PAT sprawl is structurally impossible.
 
 The bypass evolution, in the order it ran. Round one: static credential theft -- answered by federation. Round three: attacking the trust anchors instead of the pipeline -- the action is pinned by tag, not SHA; the action's repo is itself compromised (tj-actions/changed-files, March 2025); the signer's OIDC issuer is trusted but the release workflow that requests the token was modified by social engineering on a maintainer. Round four, current: upstream as the attack surface. Where does the defense genuinely hold? Against any attacker who must push from outside the builder's trust. Where it fails: when the attacker becomes part of the builder --
 
-## End-to-end trace: one pull request, from fork to production credential
+## One run, start to finish: one pull request, from fork to production credential
 
 Follow a single artifact: an attacker's pull request against a public repo with a dangerous workflow.
 
